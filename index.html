@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AICA 연습</title>
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="AICA 연습"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#f3f3f3;color:#000;font-family:SUIT,Pretendard,'Malgun Gothic','Apple SD Gothic Neo',sans-serif;font-size:15px;font-weight:500}
+.wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:#fff;border-radius:10.5px;padding:36px 28px;width:100%;max-width:380px}
+.logo{font-weight:800;font-size:22px;color:#f47725;margin-bottom:6px}
+.logo small{font-size:13px;color:#ea002c;font-weight:900;margin-right:5px;vertical-align:top}
+p{margin:0 0 22px;color:#767676;font-size:14px;line-height:1.6}
+input[type=password]{width:100%;height:52px;border:1px solid #d3d3d3;border-radius:10.5px;padding:0 16px;font:inherit;font-size:20px;letter-spacing:4px}
+input[type=password]:focus{outline:1px solid #000}
+button{width:100%;height:50px;margin-top:12px;border:0;border-radius:50px;background:#000;color:#fff;font:inherit;font-size:16px;font-weight:800;cursor:pointer}
+button:disabled{opacity:.4}
+label{display:flex;gap:8px;align-items:center;margin-top:16px;font-size:13px;color:#767676}
+#msg{min-height:20px;margin-top:14px;font-size:13px;font-weight:800;color:#ea002c}
+</style></head><body><div class="wrap"><form class="card" id="f" autocomplete="off">
+<div class="logo"><small>SK AIGEN</small>AICA 연습</div>
+<p>개인 연습용 화면입니다. 비밀번호를 넣어야 열립니다.</p>
+<input type="password" id="pw" inputmode="numeric" placeholder="비밀번호" autofocus>
+<button id="go" type="submit">열기</button>
+<label><input type="checkbox" id="keep" checked> 이 기기에서는 다음부터 묻지 않기</label>
+<div id="msg"></div>
+</form></div>
+<script>
+(function(){
+var K='aica_lock_pw',IT=1500000;
+var f=document.getElementById('f'),pw=document.getElementById('pw'),msg=document.getElementById('msg'),go=document.getElementById('go'),keep=document.getElementById('keep');
+function say(t){msg.textContent=t}
+async function unlock(p,auto){
+  go.disabled=true;say('여는 중입니다');
+  try{
+    if(!window.crypto||!crypto.subtle)throw new Error('nocrypto');
+    var res=await fetch('app.enc');if(!res.ok)throw new Error('nofile');
+    var buf=new Uint8Array(await res.arrayBuffer());
+    var salt=buf.slice(0,16),iv=buf.slice(16,28),data=buf.slice(28);
+    var base=await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveKey']);
+    var key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:IT,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+    var plain;
+    try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:iv},key,data)}catch(e){throw new Error('badpw')}
+    var stream=new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
+    var html=await new Response(stream).text();
+    try{if(keep.checked)localStorage.setItem(K,p);else localStorage.removeItem(K)}catch(e){}
+    document.open();document.write(html);document.close();
+  }catch(e){
+    go.disabled=false;
+    if(e.message==='badpw'){try{localStorage.removeItem(K)}catch(x){}say(auto?'저장된 비밀번호가 맞지 않습니다. 다시 넣어 주세요.':'비밀번호가 맞지 않습니다.');pw.value='';pw.focus()}
+    else if(e.message==='nofile')say('연습 파일을 받지 못했습니다. 인터넷 연결을 확인해 주세요.');
+    else if(e.message==='nocrypto')say('이 브라우저에서는 열 수 없습니다. 크롬이나 사파리 최신판으로 열어 주세요.');
+    else say('열지 못했습니다. 브라우저를 최신판으로 올린 뒤 다시 해 주세요.');
+  }
+}
+f.addEventListener('submit',function(e){e.preventDefault();if(pw.value)unlock(pw.value,false)});
+if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(function(){})}
+var saved=null;try{saved=localStorage.getItem(K)}catch(e){}
+if(saved)unlock(saved,true);
+})();
+</script></body></html>
